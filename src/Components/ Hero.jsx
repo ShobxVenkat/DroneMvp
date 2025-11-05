@@ -1,33 +1,83 @@
 import { motion } from "framer-motion";
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, ChevronRight, Play, Pause } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/orbitron/700.css";
 
+import axios from "axios";
+import UploadImage from "./UploadImage";
+import DetectionViewer from "./DetectionViewer";
+import DroneControls from "./DroneControls";
+
 const videos = ["/drone1.mp4", "/drone3.mp4", "/dronecleaning.mp4"];
 
 export default function Hero() {
+  const [image, setImage] = useState(null);
+  const [detections, setDetections] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [cleaningStatus, setCleaningStatus] = useState("idle");
+
+  const handleUpload = async (imgData) => {
+    setImage(imgData);
+    setIsLoading(true);
+    try {
+      const base64Data = imgData.split(",")[1];
+      const response = await axios({
+        method: "POST",
+        url: "https://serverless.roboflow.com/dust-detection-x0svo/1",
+        params: { api_key: import.meta.env.VITE_ROBOFLOW_API_KEY },
+        data: base64Data,
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      });
+      setDetections(response.data.predictions || []);
+    } catch (error) {
+      console.error("Detection failed:", error);
+      alert(`Detection failed: ${error.response?.data?.error || error.message}`);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // ✅ Fix: Don't clear detections too early
+  const handleClean = () => {
+    console.log("🚁 Cleaning started");
+    setCleaningStatus("cleaning");
+    setTimeout(() => {
+      console.log("✅ Cleaning complete");
+      setCleaningStatus("completed");
+      // clear detections a bit later so animation shows
+      setTimeout(() => {
+        setDetections([]);
+        setCleaningStatus("idle");
+      }, 2000);
+    }, 3000);
+  };
+
+  // ----- Video carousel -----
   const [current, setCurrent] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const videoRef = useRef(null);
 
   const nextVideo = () => setCurrent((prev) => (prev + 1) % videos.length);
-  const prevVideo = () =>
-    setCurrent((prev) => (prev - 1 + videos.length) % videos.length);
+  const prevVideo = () => setCurrent((prev) => (prev - 1 + videos.length) % videos.length);
 
   useEffect(() => {
-    if (isPlaying) videoRef.current?.play();
-    else videoRef.current?.pause();
+    // ✅ Fix autoplay block: safe attempt
+    const video = videoRef.current;
+    if (!video) return;
+    if (isPlaying) {
+      video.play().catch((err) => console.warn("Autoplay blocked:", err.message));
+    } else {
+      video.pause();
+    }
   }, [isPlaying, current]);
 
   return (
-    <section
-      className="min-h-screen flex flex-col justify-center items-center text-center px-6 
-                 bg-[#05070f] text-white relative overflow-hidden"
-    >
+    <section className="min-h-screen flex flex-col justify-center items-center text-center px-6 bg-[#05070f] text-white relative overflow-hidden">
       {/* Background Glow */}
-      <div className="absolute inset-0 bg-gradient-radial from-cyan-900/20 via-transparent to-transparent blur-3xl" />
+      <div className="absolute inset-0 bg-gradient-radial from-cyan-900/20 via-transparent to-transparent blur-3xl pointer-events-none" />
+
 
       {/* Hero Text */}
       <motion.h1
@@ -79,31 +129,25 @@ export default function Hero() {
             ref={videoRef}
             src={videos[current]}
             autoPlay
-            loop
             muted
+            loop
             playsInline
             preload="auto"
             className="w-full h-auto object-cover select-none"
           />
         </motion.div>
 
-        {/* Play / Pause Button */}
-      
-
-        {/* Left Button */}
+        {/* Navigation buttons */}
         <button
           onClick={prevVideo}
-          className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/40 p-2 rounded-full 
-                     hover:bg-black/60 transition"
+          className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/40 p-2 rounded-full hover:bg-black/60 transition"
         >
           <ChevronLeft size={14} />
         </button>
 
-        {/* Right Button */}
         <button
           onClick={nextVideo}
-          className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/40 p-2 rounded-full 
-                     hover:bg-black/60 transition"
+          className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/40 p-2 rounded-full hover:bg-black/60 transition"
         >
           <ChevronRight size={14} />
         </button>
@@ -120,6 +164,28 @@ export default function Hero() {
           ))}
         </div>
       </div>
+
+      {/* After videos section */}
+      <section className="mt-16 text-center">
+        <h2 className="text-3xl font-bold text-cyan-400 mb-6">Try AI Dust Detection</h2>
+
+        <UploadImage onUpload={handleUpload} isLoading={isLoading} />
+
+        {image && (
+          <DetectionViewer
+            image={image}
+            predictions={detections}
+            isLoading={isLoading}
+            cleaningStatus={cleaningStatus}
+          />
+        )}
+
+        <DroneControls
+          onClean={handleClean}
+          status={cleaningStatus}
+          hasDetections={detections.length > 0}
+        />
+      </section>
     </section>
   );
 }
